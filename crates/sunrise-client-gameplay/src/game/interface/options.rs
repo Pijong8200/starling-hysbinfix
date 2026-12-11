@@ -1135,13 +1135,10 @@ impl crate::game::ClientGame<'_> {
                 || self.client.screen != super::Screen::Playing,
             has_overlay: false,
         };
-        // Starling: a phone's menu over the world draws at most 60 frames a second, as vanilla's own
-        // menu limit does (`menu_frame_cap`). No `cfg` here: dynamic_fps_for_rust hooks this
-        // function, and horizon-mixins refuses a target body with one.
-        let vanilla = menu_frame_cap(
-            framerate_limit(self.client.settings.max_fps as i32, context),
-            context.has_screen,
-        );
+        // Starling: menus keep the frame limit the settings give, with no 60 FPS cap on a phone.
+        // No `cfg` here: dynamic_fps_for_rust hooks this function, and horizon-mixins refuses a
+        // target body with one.
+        let vanilla = framerate_limit(self.client.settings.max_fps as i32, context);
         let limit = self.client.settings.sunrise.battery_limit(
             vanilla,
             self.client.title.0.is_none(),
@@ -1212,17 +1209,3 @@ mod frame_cap_tests {
     }
 }
 
-#[cfg(test)]
-mod menu_frame_cap_tests {
-    use super::menu_frame_cap;
-
-    /// A phone's menu over the world draws at most 60 FPS; the world itself, and a computer's
-    /// menu, keep the limit.
-    #[test]
-    fn a_menu_caps_the_frame_rate_on_a_phone_only() {
-        let capped = if cfg!(target_os = "android") { 60 } else { 300 };
-        assert_eq!(menu_frame_cap(300, true), capped);
-        assert_eq!(menu_frame_cap(300, false), 300);
-        assert_eq!(menu_frame_cap(30, true), 30);
-    }
-}
