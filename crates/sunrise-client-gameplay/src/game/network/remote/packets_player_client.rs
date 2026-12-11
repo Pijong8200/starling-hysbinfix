@@ -69,17 +69,19 @@ impl crate::game::ClientGame<'_> {
             .map_or(0, |m| m.0);
         if p.container == 0 || p.container == open {
             self.remote_menu_state(p.container, p.state);
-            for (slot, item) in p.items.iter().enumerate() {
-                let stack = self.to_stack(item);
-                self.set_menu_slot(p.container, slot as i32, stack);
-            }
+            sunrise_level::spans::time("content.slots", || {
+                for (slot, item) in p.items.iter().enumerate() {
+                    let stack = self.to_stack(item);
+                    self.set_menu_slot(p.container, slot as i32, stack);
+                }
+            });
             let carried = self.to_stack(&p.carried);
             if p.container == open {
                 self.common.carried = carried;
             } else if let Some(r) = self.client.remote.as_mut() {
                 r.inventory_carried = carried;
             }
-            self.remote_synced();
+            sunrise_level::spans::time("content.synced", || self.remote_synced());
         }
     }
     /// `C::ContainerSetData`: its arms of `apply_packet`, guard and order kept.
@@ -136,9 +138,11 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         p: play::ContainerSetSlot,
     ) {
-        self.remote_menu_state(p.container, p.state);
-        let stack = self.to_stack(&p.item);
-        self.tutorial_get_item(stack.as_ref());
+        sunrise_level::spans::time("slot.menu_state", || {
+            self.remote_menu_state(p.container, p.state)
+        });
+        let stack = sunrise_level::spans::time("slot.to_stack", || self.to_stack(&p.item));
+        sunrise_level::spans::time("slot.tutorial", || self.tutorial_get_item(stack.as_ref()));
         // ClientPacketListener.handleContainerSetSlot: a hotbar slot that
         // gains items squeezes for 5 ticks.
         if p.container == 0
@@ -156,9 +160,33 @@ impl crate::game::ClientGame<'_> {
                 self.client.hotbar_pop[pop] = 5;
             }
         }
-        let before = self.creative_stacks();
+        // Only the entry of `creative_sync_stacks` this slot feeds can change, so
+        // compare and mark that one entry instead of cloning the whole inventory.
+        let index = match p.slot {
+            5..=8 => Some(p.slot as usize + 32),
+            9..=35 => Some(p.slot as usize),
+            36..=44 => Some(p.slot as usize - 36),
+            45 => Some(36),
+            _ => None,
+        };
+        let entry = |this: &Self, i: usize| match i {
+            0..=35 => this.common.inventory.get(i).cloned().flatten(),
+            36 => this.common.offhand.clone(),
+            _ => this.common.armor.get(i - 37).cloned().flatten(),
+        };
+        let before = index.map(|i| entry(self, i));
         self.set_menu_slot(p.container, i32::from(p.slot), stack);
-        self.remote_synced_since(&before);
+        if let Some(i) = index
+            && let Some(was) = before
+        {
+            let now = entry(self, i);
+            if was != now
+                && let Some(r) = self.client.remote.as_mut()
+                && let Some(synced) = r.synced.get_mut(i)
+            {
+                *synced = now;
+            }
+        }
     }
     /// `C::DisguisedChat`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_disguised_chat_packet(&mut self, p: play::DisguisedChat) {

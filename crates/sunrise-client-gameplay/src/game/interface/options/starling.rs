@@ -26,16 +26,6 @@ pub(super) fn mod_focus(focused: bool) -> bool {
     cfg!(target_os = "android") || focused
 }
 
-/// Starling: on a phone a menu over the world (pause, inventory, ...) draws at most 60 frames a
-/// second. A paused game's menu draws its kept backdrop (`menu_blur_cache`) so cheaply that it
-/// ran at 300+ FPS, warming the phone for nothing. A computer keeps its limit.
-pub(super) fn menu_frame_cap(limit: i32, has_screen: bool) -> i32 {
-    if cfg!(target_os = "android") && has_screen {
-        limit.min(60)
-    } else {
-        limit
-    }
-}
 
 impl crate::game::ClientGame<'_> {
     /// One of the game's folders (packs, shader packs, mods) in the file manager. On a phone the

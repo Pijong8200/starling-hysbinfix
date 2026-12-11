@@ -48,6 +48,15 @@ impl ClientGame<'_> {
         &mut self,
         packet: sunrise_protocol::packets::play::Clientbound,
     ) -> super::Result<()> {
+        // One profiler span per packet type (`SetEntityData`, `ContainerSetContent`, ...), so a
+        // capture of a stall names the packet that took the time.
+        let name = packet.name();
+        sunrise_level::spans::time(name, || self.handle_packet_inner(packet))
+    }
+    fn handle_packet_inner(
+        &mut self,
+        packet: sunrise_protocol::packets::play::Clientbound,
+    ) -> super::Result<()> {
         use sunrise_protocol::packets::play::Clientbound as C;
         if self.entity_section_scope().is_none() {
             return self.apply_packet(packet);
