@@ -4159,6 +4159,7 @@ impl crate::game::ClientGame<'_> {
             self.client.gui.atlas.pack_pixels();
             self.client.client_pack.render.pixels.pack();
         }
+        pr.lap("prep_pack");
         // Before any text of this frame: a full glyph region starts over.
         self.client.gui.atlas.font.begin_frame();
         if self.common.clock.still() {
@@ -4170,6 +4171,7 @@ impl crate::game::ClientGame<'_> {
                 .reseed(self.visual_ticks() as i64);
         }
         self.client.glint_frame = self.capture_glint_frame();
+        pr.lap("prep_glint");
         if self
             .client
             .renderer

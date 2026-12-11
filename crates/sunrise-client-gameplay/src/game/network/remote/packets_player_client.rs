@@ -69,17 +69,19 @@ impl crate::game::ClientGame<'_> {
             .map_or(0, |m| m.0);
         if p.container == 0 || p.container == open {
             self.remote_menu_state(p.container, p.state);
-            for (slot, item) in p.items.iter().enumerate() {
-                let stack = self.to_stack(item);
-                self.set_menu_slot(p.container, slot as i32, stack);
-            }
+            sunrise_level::spans::time("content.slots", || {
+                for (slot, item) in p.items.iter().enumerate() {
+                    let stack = self.to_stack(item);
+                    self.set_menu_slot(p.container, slot as i32, stack);
+                }
+            });
             let carried = self.to_stack(&p.carried);
             if p.container == open {
                 self.common.carried = carried;
             } else if let Some(r) = self.client.remote.as_mut() {
                 r.inventory_carried = carried;
             }
-            self.remote_synced();
+            sunrise_level::spans::time("content.synced", || self.remote_synced());
         }
     }
     /// `C::ContainerSetData`: its arms of `apply_packet`, guard and order kept.
