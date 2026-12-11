@@ -136,9 +136,11 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         p: play::ContainerSetSlot,
     ) {
-        self.remote_menu_state(p.container, p.state);
-        let stack = self.to_stack(&p.item);
-        self.tutorial_get_item(stack.as_ref());
+        sunrise_level::spans::time("slot.menu_state", || {
+            self.remote_menu_state(p.container, p.state)
+        });
+        let stack = sunrise_level::spans::time("slot.to_stack", || self.to_stack(&p.item));
+        sunrise_level::spans::time("slot.tutorial", || self.tutorial_get_item(stack.as_ref()));
         // ClientPacketListener.handleContainerSetSlot: a hotbar slot that
         // gains items squeezes for 5 ticks.
         if p.container == 0
@@ -156,9 +158,11 @@ impl crate::game::ClientGame<'_> {
                 self.client.hotbar_pop[pop] = 5;
             }
         }
-        let before = self.creative_stacks();
-        self.set_menu_slot(p.container, i32::from(p.slot), stack);
-        self.remote_synced_since(&before);
+        let before = sunrise_level::spans::time("slot.snapshot_before", || self.creative_stacks());
+        sunrise_level::spans::time("slot.set_menu_slot", || {
+            self.set_menu_slot(p.container, i32::from(p.slot), stack)
+        });
+        sunrise_level::spans::time("slot.synced_since", || self.remote_synced_since(&before));
     }
     /// `C::DisguisedChat`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_disguised_chat_packet(&mut self, p: play::DisguisedChat) {
