@@ -665,10 +665,11 @@ fn loads_store_builds() -> bool {
 }
 
 /// This game's own build, the commit its libraries come from, when the APK says it: a mod's
-/// library is for that build alone.
+/// library is for that build alone. The game build id wins over the APK's own commit, so a
+/// build can name the store build its libraries come from (the workflow's `game_build_id`).
 fn own_build() -> Option<&'static str> {
-    option_env!("SUNRISE_ANDROID_BUILD_COMMIT")
-        .or(option_env!("SUNRISE_GAME_BUILD_ID"))
+    option_env!("SUNRISE_GAME_BUILD_ID")
+        .or(option_env!("SUNRISE_ANDROID_BUILD_COMMIT"))
         .filter(|commit| commit.len() == 40)
 }
 
