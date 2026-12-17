@@ -1463,6 +1463,23 @@ impl crate::game::ClientGame<'_> {
             }
             return Ok(());
         }
+        // A mod's button (Oxide's inventory buttons) is a mounted widget, which the window's press
+        // reaches but the inventory's own path below does not. Give it the press, and its release.
+        if matches!(button, MouseButton::Left | MouseButton::Right) {
+            let code = i32::from(button == MouseButton::Right);
+            if down {
+                if self.observed_screen_view().is_some()
+                    && self.mounted_widget_mouse_clicked(self.cursor(), code, 0, false)
+                {
+                    self.client.virtual_widget_press = Some(button);
+                    return Ok(());
+                }
+            } else if self.client.virtual_widget_press == Some(button) {
+                self.client.virtual_widget_press = None;
+                self.mounted_widget_mouse_released(self.cursor(), code, 0);
+                return Ok(());
+            }
+        }
         if let Some(key) = self
             .client
             .settings

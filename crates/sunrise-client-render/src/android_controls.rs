@@ -207,6 +207,9 @@ pub struct TouchControls {
     fingers: BTreeMap<u64, (Role, [f32; 2])>,
     passthrough_fingers: BTreeSet<u64>,
     custom_fingers: BTreeMap<u64, String>,
+    /// The extra keys (second and third) of the button each finger pressed, so that a sibling button
+    /// sharing its first key does not press or hold them.
+    custom_finger_extras: BTreeMap<u64, Vec<String>>,
     latched_custom: BTreeSet<String>,
     latched_controls: u16,
     custom_events: Vec<(String, bool)>,
@@ -259,6 +262,7 @@ impl Default for TouchControls {
             fingers: BTreeMap::new(),
             passthrough_fingers: BTreeSet::new(),
             custom_fingers: BTreeMap::new(),
+            custom_finger_extras: BTreeMap::new(),
             latched_custom: BTreeSet::new(),
             latched_controls: 0,
             custom_events: Vec::new(),

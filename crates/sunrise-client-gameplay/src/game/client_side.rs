@@ -1401,6 +1401,8 @@ pub struct ClientState {
     pub rejected_keys: HashSet<KeyCode>,
     pub physical_buttons: HashSet<MouseButton>,
     pub drag_button: Option<MouseButton>,
+    /// A virtual mouse press that a mounted widget took in an inventory: its release goes to the widget too.
+    pub virtual_widget_press: Option<MouseButton>,
     /// Control + left click as a right click (macOS).
     pub(in crate::game::client_side) right_click_emulation:
         sunrise_client_input::mouse::RightClickEmulation,
@@ -2235,6 +2237,7 @@ impl ClientState {
             rejected_keys: HashSet::new(),
             physical_buttons: HashSet::new(),
             drag_button: None,
+            virtual_widget_press: None,
             right_click_emulation: Default::default(),
             cursor: (0.0, 0.0),
             window_cursor: None,

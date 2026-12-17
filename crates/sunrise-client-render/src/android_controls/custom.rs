@@ -319,6 +319,7 @@ impl TouchControls {
                 self.custom_fingers.remove(&id);
                 self.fingers.remove(&id);
                 self.release_custom_key(key);
+                self.release_finger_extras(id);
                 return true;
             }
             // If this custom button has Pass-through enabled in gameplay, let TouchControls::update
@@ -347,11 +348,14 @@ impl TouchControls {
                 {
                     self.custom_fingers.remove(&id);
                     self.release_custom_key(key);
+                    self.release_finger_extras(id);
                     self.custom_fingers.insert(id, next.clone());
                     self.custom_events.push((next, true));
-                    for extra in active.into_iter().skip(1) {
-                        self.custom_events.push((extra, true));
+                    let extras: Vec<String> = active.into_iter().skip(1).collect();
+                    for extra in &extras {
+                        self.custom_events.push((extra.clone(), true));
                     }
+                    self.custom_finger_extras.insert(id, extras);
                     self.clicked = true;
                 }
             }
@@ -375,14 +379,17 @@ impl TouchControls {
                 {
                     self.custom_fingers.insert(id, key.clone());
                     self.custom_events.push((key, true));
+                    let mut extras = Vec::new();
                     for extra in [second_key, third_key] {
                         if !extra.is_empty()
                             && CustomButton::valid_token(&extra)
                             && extra != "key.keyboard.unknown"
                         {
-                            self.custom_events.push((extra, true));
+                            self.custom_events.push((extra.clone(), true));
+                            extras.push(extra);
                         }
                     }
+                    self.custom_finger_extras.insert(id, extras);
                     self.clicked = true;
                 }
             }
@@ -423,9 +430,10 @@ impl TouchControls {
             self.custom_fingers.insert(id, key.clone());
             if pressed {
                 self.custom_events.push((key, true));
-                for extra in extras {
-                    self.custom_events.push((extra, true));
+                for extra in &extras {
+                    self.custom_events.push((extra.clone(), true));
                 }
+                self.custom_finger_extras.insert(id, extras);
             }
             if placement.passthrough && !self.in_menu {
                 self.fingers.insert(
@@ -454,46 +462,25 @@ impl TouchControls {
         if self.custom_fingers.values().any(|k| *k == key) || self.latched_custom.contains(&key) {
             return;
         }
-        let mut extra_tokens = Vec::new();
-        for btn in &self.settings.custom_buttons {
-            if btn.key == key {
-                for extra in [&btn.second_key, &btn.third_key] {
-                    if !extra.is_empty()
-                        && CustomButton::valid_token(extra)
-                        && extra != "key.keyboard.unknown"
-                        && !self.latched_custom.contains(extra)
-                        && !extra_tokens.contains(extra)
-                    {
-                        extra_tokens.push(extra.clone());
-                    }
-                }
-            }
-        }
         self.custom_events.push((key, false));
-        for extra in extra_tokens {
-            self.custom_events.push((extra, false));
+    }
+    /// Lets go of the extra keys the finger pressed, unless another finger or a latch holds them.
+    fn release_finger_extras(&mut self, id: u64) {
+        for extra in self.custom_finger_extras.remove(&id).unwrap_or_default() {
+            let held = self.custom_fingers.values().any(|k| *k == extra)
+                || self.latched_custom.contains(&extra)
+                || self.custom_finger_extras.values().flatten().any(|e| *e == extra);
+            if !held {
+                self.custom_events.push((extra, false));
+            }
         }
     }
     pub fn held_custom_tokens(&self) -> impl Iterator<Item = &str> {
-        let extra_tokens = self
-            .settings
-            .custom_buttons
-            .iter()
-            .filter(|btn| {
-                !btn.key.is_empty()
-                    && btn.key != "key.keyboard.unknown"
-                    && (self.custom_fingers.values().any(|k| *k == btn.key)
-                        || self.latched_custom.contains(&btn.key))
-            })
-            .flat_map(|btn| [btn.second_key.as_str(), btn.third_key.as_str()])
-            .filter(|t| {
-                !t.is_empty() && *t != "key.keyboard.unknown" && CustomButton::valid_token(t)
-            });
         self.custom_fingers
             .values()
             .chain(self.latched_custom.iter())
+            .chain(self.custom_finger_extras.values().flatten())
             .map(String::as_str)
-            .chain(extra_tokens)
     }
     pub fn has_pending_key_events(&self) -> bool {
         !self.custom_events.is_empty()
@@ -502,25 +489,11 @@ impl TouchControls {
         std::mem::take(&mut self.custom_events)
     }
     pub(super) fn clear_custom(&mut self) {
-        let mut keys: std::collections::BTreeSet<_> = std::mem::take(&mut self.custom_fingers)
-            .into_values()
-            .collect();
-        keys.extend(std::mem::take(&mut self.latched_custom));
-        let mut all_tokens = keys.clone();
-        for btn in &self.settings.custom_buttons {
-            if keys.contains(&btn.key)
-                || (!btn.second_key.is_empty() && keys.contains(&btn.second_key))
-                || (!btn.third_key.is_empty() && keys.contains(&btn.third_key))
-            {
-                for extra in [&btn.key, &btn.second_key, &btn.third_key] {
-                    if !extra.is_empty()
-                        && CustomButton::valid_token(extra)
-                        && extra != "key.keyboard.unknown"
-                    {
-                        all_tokens.insert(extra.clone());
-                    }
-                }
-            }
+        let mut all_tokens: std::collections::BTreeSet<String> =
+            std::mem::take(&mut self.custom_fingers).into_values().collect();
+        all_tokens.extend(std::mem::take(&mut self.latched_custom));
+        for extra in std::mem::take(&mut self.custom_finger_extras).into_values().flatten() {
+            all_tokens.insert(extra);
         }
         self.custom_events
             .extend(all_tokens.into_iter().map(|k| (k, false)));
