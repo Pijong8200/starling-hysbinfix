@@ -674,7 +674,7 @@ impl Default for Settings {
             sprint_toggle: false,
             toggle_sprint: false,
             inventory_controls: false,
-            virtual_mouse_enabled: false,
+            virtual_mouse_enabled: true,
             keyboard_button: false,
             virtual_mouse_hidden: true,
             disable_game_animations: false,
