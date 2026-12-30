@@ -38,15 +38,15 @@ on:
       fast_profile:
         description: Build with the fast profile, as releases and the mod store's bases (store-base.yml) do; a mod store library only links against a game built with the profile its base had
         type: boolean
-        default: false
+        default: true
       staged:
         description: Build the arm64 game from its staged copy (tools/prebuilt_game.py stage), with a replacement slot in each function, as mixin mods and the store's bases need
         type: boolean
         default: true
       game_build_id:
-        description: The game build the APK names to native mods (a full commit; empty, this one). A fix outside the mod API keeps the store's libraries of that build
+        description: The game build the APK names to native mods (a full commit; empty, this one). The default is Starling 0.9.2's; change it when the game is updated
         type: string
-        default: ''
+        default: '4dd63858a1eba1ab8d52d0f5d8912eeff2ea14ef'
       online:
         description: The online-only Starling (the release under Sunrise; build_apk.py --online), APKs named starling[-preview]-online-...; off, Starling's own, which plays offline too
         type: boolean
@@ -179,6 +179,11 @@ jobs:
           for apk in "$RUNNER_TEMP"/native/starling-*.apk; do
             cp "$apk" "target/android/$(basename "${apk%.apk}")-$(echo $MODS | tr ' ' '-').apk"
           done
+      - name: Check the mod store's libraries open in this APK
+        if: inputs.game_build_id != '' && !inputs.native_mods && matrix.abi == 'arm64-v8a'
+        run: |
+          python3 tools/starling/check_store_mods.py target/android/starling-*.apk "$SUNRISE_GAME_BUILD_ID" \
+            "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
       - uses: actions/upload-artifact@v4
         with:
           name: starling-apk-${{ matrix.abi }}
