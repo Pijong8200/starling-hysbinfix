@@ -1235,6 +1235,23 @@ fn gui_target_pose(
     (pose, 0.0, 0.0, slot_left, slot_top)
 }
 
+/// The perf span an icon built this frame is timed under, named for what keeps it out of the
+/// vertex cache ([`DrawnKey`]).
+fn rebuild_span(state: &ItemRenderState) -> &'static str {
+    let foil = |l: &super::LayerRender| l.foil != super::FoilType::None;
+    let special =
+        |l: &super::LayerRender| matches!(l.geometry, super::LayerGeometry::Special { .. });
+    if state.animated {
+        "icon_animated"
+    } else if state.cit_glint.is_some() || state.layers.iter().any(foil) {
+        "icon_glint"
+    } else if state.layers.iter().any(special) {
+        "icon_special"
+    } else {
+        "icon_plain"
+    }
+}
+
 /// [`draw`] without the cache.
 #[allow(clippy::too_many_arguments)]
 fn draw_now(
@@ -1249,6 +1266,7 @@ fn draw_now(
     scissor: Option<[f32; 4]>,
     preallocated_slot: Option<(u32, u32)>,
 ) {
+    let _span = crate::spans::guard(rebuild_span(state));
     let gui_scale = batch.scale.max(1.0);
     let (target_pose, rel_x0, rel_y0, slot_left, slot_top) =
         gui_target_pose(state, renderer, gui_scale, preallocated_slot);

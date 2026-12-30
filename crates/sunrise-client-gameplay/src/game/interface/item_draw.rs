@@ -827,6 +827,23 @@ impl crate::game::ClientGame<'_> {
         );
         true
     }
+    /// [`Self::resolve_item`] for a GUI icon the resolved-state memo did not have, timed: with a
+    /// pack's custom item rules loaded no icon is memoized, so each is resolved every frame.
+    fn resolve_gui_icon(
+        &self,
+        stack: &ItemStack,
+        owner: Option<&OwnerState>,
+        seed: i32,
+    ) -> ItemRenderState {
+        let name = if self.client.client_pack.item_renderer.cit.is_some() {
+            "icon_resolve_cit"
+        } else {
+            "icon_resolve"
+        };
+        sunrise_level::spans::time(name, || {
+            self.resolve_item(stack, DisplayContext::Gui, owner, seed)
+        })
+    }
     fn draw_item_model_with_owner_and_skins_inner(
         &self,
         batch: &mut HudBatch,
@@ -863,7 +880,7 @@ impl crate::game::ClientGame<'_> {
                 );
                 return;
             }
-            let state = self.resolve_item(stack, DisplayContext::Gui, opts.owner, seed);
+            let state = self.resolve_gui_icon(stack, opts.owner, seed);
             if self.is_gui_memo_recordable(stack) {
                 let cached = renderer.record_gui_resolved_state(key, state);
                 item_render::gui::draw_with_frame_and_slot(
@@ -886,7 +903,7 @@ impl crate::game::ClientGame<'_> {
             );
             return;
         }
-        let state = self.resolve_item(stack, DisplayContext::Gui, opts.owner, seed);
+        let state = self.resolve_gui_icon(stack, opts.owner, seed);
         item_render::gui::draw_with_frame_and_slot(
             &state,
             &env,
