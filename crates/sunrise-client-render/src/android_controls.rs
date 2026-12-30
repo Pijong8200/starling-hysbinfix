@@ -207,10 +207,11 @@ pub struct TouchControls {
     fingers: BTreeMap<u64, (Role, [f32; 2])>,
     passthrough_fingers: BTreeSet<u64>,
     custom_fingers: BTreeMap<u64, String>,
-    /// The extra keys (second and third) of the button each finger pressed, so that a sibling button
-    /// sharing its first key does not press or hold them.
+    /// The second and third keys of the button each finger holds: with its first, they say which
+    /// button that is, so buttons sharing a key stay apart.
     custom_finger_extras: BTreeMap<u64, Vec<String>>,
-    latched_custom: BTreeSet<String>,
+    /// The toggle buttons that are on, by their keys.
+    latched_custom: BTreeSet<Vec<String>>,
     latched_controls: u16,
     custom_events: Vec<(String, bool)>,
     pending: PadState,
