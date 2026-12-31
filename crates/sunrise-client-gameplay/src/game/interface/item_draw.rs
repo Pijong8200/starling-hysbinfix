@@ -791,7 +791,7 @@ impl crate::game::ClientGame<'_> {
             && self.client.client_pack.item_renderer.cit.is_none()
     }
     fn is_gui_memo_recordable(&self, stack: &ItemStack) -> bool {
-        !self.has_foil(stack) && self.client.client_pack.item_renderer.is_static_stack(stack)
+        self.client.client_pack.item_renderer.is_static_stack(stack)
     }
     fn try_draw_cached_gui_item_model(
         &self,

@@ -1751,7 +1751,8 @@ fn memo_fixture(name: &str) -> (PathBuf, ItemRenderer) {
             "minecraft:compass":{"minecraft:item_model":"minecraft:compass"},
             "minecraft:clock":{"minecraft:item_model":"minecraft:clock"},
             "minecraft:team_item":{"minecraft:item_model":"minecraft:team_item"},
-            "minecraft:custom_item":{"minecraft:item_model":"minecraft:custom_item"}
+            "minecraft:custom_item":{"minecraft:item_model":"minecraft:custom_item"},
+            "minecraft:player_head":{"minecraft:item_model":"minecraft:player_head"}
         }"#,
     )
     .unwrap();
@@ -1812,6 +1813,11 @@ fn memo_fixture(name: &str) -> (PathBuf, ItemRenderer) {
     fs::write(
         items_dir.join("custom_item.json"),
         r#"{"model":{"type":"minecraft:condition","property":"minecraft:using_item","on_true":{"type":"minecraft:model","model":"minecraft:item/alt_book"},"on_false":{"type":"minecraft:model","model":"minecraft:item/enchanted_book"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        items_dir.join("player_head.json"),
+        r#"{"model":{"type":"minecraft:special","base":"minecraft:item/enchanted_book","model":{"type":"minecraft:player_head"}}}"#,
     )
     .unwrap();
     let data = crate::test_resources::item_data(
@@ -2087,7 +2093,7 @@ fn gui_memo_5_dynamic_trees_never_enter_memo() {
 }
 
 #[test]
-fn gui_memo_6_foil_not_cached_and_end_gui_frame_drops_animated_slots() {
+fn gui_memo_6_foil_state_is_reused_and_its_slot_lasts_one_frame() {
     let (root, renderer) = memo_fixture("gui-memo-6");
     let sprites = dummy_hud_sprites(&["item/enchanted_book"]);
 
@@ -2096,18 +2102,14 @@ fn gui_memo_6_foil_not_cached_and_end_gui_frame_drops_animated_slots() {
     assert_eq!(renderer.gui_resolved_len(), 1);
     assert_eq!(renderer.gui_atlas_used_len(), 1);
 
-    // Foil potion: never enters resolved memo; its atlas slot is dropped at end_gui_frame.
+    // Foil potion: its resolved state is kept, its atlas slot only until end_gui_frame.
     let mut foil_potion = potion_stack("minecraft:healing", Some(0x00FF_00FF));
     foil_potion.extra.as_deref_mut().unwrap().set_other(
         "minecraft:enchantment_glint_override",
         Some(sunrise_core::nbt::Tag::Byte(1)),
     );
-    let _ = draw_with_memo(&renderer, &sprites, &foil_potion, 2.0, false);
-    assert_eq!(
-        renderer.gui_resolved_len(),
-        1,
-        "foil stack must not enter resolved memo"
-    );
+    let first = draw_with_memo(&renderer, &sprites, &foil_potion, 2.0, false);
+    assert_eq!(renderer.gui_resolved_len(), 2);
     assert_eq!(renderer.gui_atlas_used_len(), 2);
 
     renderer.end_gui_frame();
@@ -2116,10 +2118,16 @@ fn gui_memo_6_foil_not_cached_and_end_gui_frame_drops_animated_slots() {
         1,
         "end_gui_frame must drop animated/foil slot while retaining static slot"
     );
+    assert_eq!(renderer.gui_resolved_len(), 2);
+
+    // The next frame hits the memo and takes a slot again.
+    let hits = renderer.gui_resolved_hits();
+    let second = draw_with_memo(&renderer, &sprites, &foil_potion, 2.0, false);
+    assert_eq!(renderer.gui_resolved_hits(), hits + 1);
+    assert_eq!(renderer.gui_atlas_used_len(), 2);
     assert_eq!(
-        renderer.gui_resolved_len(),
-        1,
-        "static entry must survive end_gui_frame"
+        first, second,
+        "a memo hit must draw what a fresh resolve drew"
     );
 
     fs::remove_dir_all(root).ok();
@@ -2152,28 +2160,47 @@ fn gui_memo_7_resource_reload_starts_with_empty_memo() {
 }
 
 #[test]
-fn gui_memo_8_bounded_by_vanilla_atlas_capacity() {
+fn gui_memo_8_is_bounded() {
     let (root, renderer) = memo_fixture("gui-memo-8");
     let sprites = dummy_hud_sprites(&["item/enchanted_book"]);
-    // Cap max texture size to 512 so at scale 4 (64px slots) capacity is 8x8 = 64 slots.
+    // Cap max texture size to 512 so at scale 4 (64px slots) the atlas has 8x8 = 64 slots, fewer
+    // than the memo's floor.
     renderer
         .max_texture_size
         .store(512, std::sync::atomic::Ordering::Relaxed);
 
-    for i in 0..100 {
-        let potion = potion_stack("minecraft:healing", Some(i));
+    // Glinting stacks keep no slot, so only the memo's own bound drops them.
+    for i in 0..300 {
+        let mut potion = potion_stack("minecraft:healing", Some(i));
+        potion.extra.as_deref_mut().unwrap().set_other(
+            "minecraft:enchantment_glint_override",
+            Some(sunrise_core::nbt::Tag::Byte(1)),
+        );
         let _ = draw_with_memo(&renderer, &sprites, &potion, 4.0, false);
         renderer.end_gui_frame();
     }
 
     let cap = renderer.gui_resolved_capacity();
-    assert_eq!(cap, 64, "512px atlas at scale 4 holds 8x8 = 64 slots");
-    assert!(
-        renderer.gui_resolved_len() <= cap,
-        "resolved memo len {} must not exceed vanilla atlas capacity {}",
-        renderer.gui_resolved_len(),
-        cap
-    );
+    assert_eq!(cap, 256, "the floor applies to a 64-slot atlas");
+    assert_eq!(renderer.gui_resolved_len(), cap);
+
+    fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn gui_memo_9_player_head_state_is_reused() {
+    let (root, renderer) = memo_fixture("gui-memo-9");
+    let sprites = dummy_hud_sprites(&["item/enchanted_book"]);
+    let head = sunrise_items::items::ItemStack::new("minecraft:player_head", 1);
+    assert!(renderer.is_static_stack(&head));
+
+    let _ = draw_with_memo(&renderer, &sprites, &head, 2.0, false);
+    renderer.end_gui_frame();
+    let _ = draw_with_memo(&renderer, &sprites, &head, 2.0, false);
+
+    assert_eq!(renderer.gui_resolved_len(), 1);
+    assert_eq!(renderer.gui_resolved_hits(), 1);
+    assert_eq!(renderer.gui_atlas_used_len(), 1);
 
     fs::remove_dir_all(root).ok();
 }

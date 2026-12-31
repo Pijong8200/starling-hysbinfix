@@ -1925,8 +1925,8 @@ impl ItemRenderer {
     }
 
     /// Record a freshly resolved GUI item state into the atlas's resolved-state memo
-    /// when its model tree and layers are statically cacheable, bounded by vanilla's
-    /// `GuiItemAtlas` slot capacity.
+    /// when its model tree and layers hold from frame to frame, glinting items and heads
+    /// included.
     pub fn record_gui_resolved_state(
         &self,
         key: gui::GuiResolveKey<'_>,

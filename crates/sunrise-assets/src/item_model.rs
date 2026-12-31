@@ -551,10 +551,14 @@ impl ItemModelNode {
                     && entries.iter().all(|(_, m)| m.is_static())
                     && fallback.as_deref().is_none_or(Self::is_static)
             }
-            Self::Special { .. }
-            | Self::RegisteredSpecial { .. }
-            | Self::FluidContainer(_)
-            | Self::Registered { .. } => false,
+            // A head's model reads only the stack; its skin is looked up when it is drawn.
+            Self::Special { model, .. } => matches!(
+                model.kind,
+                SpecialKind::Head { .. } | SpecialKind::PlayerHead
+            ),
+            Self::RegisteredSpecial { .. } | Self::FluidContainer(_) | Self::Registered { .. } => {
+                false
+            }
         }
     }
 }

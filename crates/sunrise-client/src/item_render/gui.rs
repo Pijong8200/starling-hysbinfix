@@ -683,10 +683,16 @@ pub struct CachedGuiState {
     pub preallocated_slot: Option<(u32, u32)>,
 }
 
+/// Least number of stacks the resolved-state memo holds. A container and the inventory under it
+/// can show more distinct stacks than a small atlas has slots: stacks that look alike share a
+/// slot, and a glinting icon keeps none.
+const MIN_RESOLVED_ENTRIES: usize = 256;
+
 struct ResolvedEntry {
     state: Arc<ItemRenderState>,
-    /// Physical `GuiItemAtlas` slot index (`None` for oversized-in-GUI items), allowing O(1)
+    /// The `GuiItemAtlas` slot an icon keeps between frames, allowing O(1)
     /// `used_this_frame[idx] = true` and coordinate computation on hit without hashing `SlotKey`.
+    /// `None` when the slot lasts one frame (a glint) or the item is oversized and has none.
     slot_index: Option<u32>,
     last_used_frame: u64,
 }
@@ -708,20 +714,16 @@ fn is_plain_gui_key(key: &GuiResolveKey<'_>) -> bool {
         && key.seed == 0
 }
 
-fn is_cacheable_static_state(state: &ItemRenderState) -> bool {
-    if state.is_empty() || state.animated || state.cit_glint.is_some() {
-        return false;
-    }
-    state.layers.iter().all(|layer| {
-        matches!(
-            (&layer.geometry, &layer.tints),
-            (
-                super::LayerGeometry::Quads(_),
-                super::LayerTints::Owned(_)
-            ) if layer.foil == super::FoilType::None
+/// Whether `state`, resolved from a static model tree, still holds next frame. A glint animates
+/// and a player head's skin is read as the icon is drawn, so neither is part of the state. A
+/// resource pack's own enchantment rules are.
+fn is_memoizable_state(state: &ItemRenderState) -> bool {
+    !state.is_empty()
+        && state.cit_glint.is_none()
+        && state.layers.iter().all(|layer| {
+            matches!(layer.tints, super::LayerTints::Owned(_))
                 && layer.submit_options == mod_api::SpecialModelSubmitOptions::default()
-        )
-    })
+        })
 }
 
 fn is_animated_slot(state: &ItemRenderState) -> bool {
@@ -737,9 +739,9 @@ struct SlotEntry {
 }
 
 /// Vanilla 26.3's `GuiItemAtlas` / `DynamicAtlasAllocator` physical slot tracker per GUI scale,
-/// plus a memo of static [`ItemRenderState`]s and decoded `mod_api::Components` patches, all
-/// bounded by the atlas's slot capacity and invalidated on scale reset, HDR flip, and resource
-/// reload (new `ItemRenderer`).
+/// plus a memo of static [`ItemRenderState`]s (bounded by the atlas's slot capacity, and never
+/// below [`MIN_RESOLVED_ENTRIES`]) and of decoded `mod_api::Components` patches (bounded by the
+/// slot capacity), invalidated on scale reset, HDR flip, and resource reload (new `ItemRenderer`).
 #[derive(Default)]
 pub(crate) struct GuiItemAtlasSlots {
     gui_scale: u32,
@@ -752,8 +754,8 @@ pub(crate) struct GuiItemAtlasSlots {
     resolved_hdr_on: bool,
     frame_seq: u64,
     /// Fast-path memo for plain unit-count GUI stacks (`damage == 0, extra == None, count == 1,
-    /// Gui, seed == 0`), avoiding `ResolvedKey` hashing while sharing the same atlas-capacity
-    /// bound and invalidation lifecycle as `resolved`.
+    /// Gui, seed == 0`), avoiding `ResolvedKey` hashing while sharing the same bound and
+    /// invalidation lifecycle as `resolved`.
     plain_resolved: FxHashMap<Arc<str>, ResolvedEntry>,
     resolved: FxHashMap<ResolvedKey, ResolvedEntry>,
     /// Crossing-boundary memo of decoded & validated `StackData` keyed by
@@ -820,7 +822,7 @@ impl GuiItemAtlasSlots {
 
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn resolved_capacity(&self) -> usize {
-        self.free.len()
+        self.memo_capacity()
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -895,17 +897,47 @@ impl GuiItemAtlasSlots {
         }
     }
 
+    fn memo_capacity(&self) -> usize {
+        self.free.len().max(MIN_RESOLVED_ENTRIES)
+    }
+
+    /// Takes this frame's atlas slot for an icon whose memo entry keeps none. `None` for one that
+    /// draws outside the atlas.
+    fn frame_slot(
+        &mut self,
+        state: &ItemRenderState,
+        display: sunrise_assets::item_model::DisplayContext,
+        scale: u32,
+        max_texture_size: u32,
+    ) -> Option<(u32, u32)> {
+        if display != sunrise_assets::item_model::DisplayContext::Gui
+            || state.is_empty()
+            || is_oversized_target(state)
+        {
+            return None;
+        }
+        let key = SlotKey::of(state);
+        let idx = self.slot_index_for_key(key, is_animated_slot(state), scale, max_texture_size);
+        Some((idx % self.storage_size, idx / self.storage_size))
+    }
+
     fn finish_hit(
         &mut self,
         state: Arc<ItemRenderState>,
         slot_index: Option<u32>,
+        display: sunrise_assets::item_model::DisplayContext,
+        scale: u32,
+        max_texture_size: u32,
     ) -> CachedGuiState {
-        let preallocated_slot = slot_index.map(|idx| {
-            if let Some(flag) = self.used_this_frame.get_mut(idx as usize) {
-                *flag = true;
+        let preallocated_slot = match slot_index {
+            Some(idx) => {
+                if let Some(flag) = self.used_this_frame.get_mut(idx as usize) {
+                    *flag = true;
+                }
+                Some((idx % self.storage_size, idx / self.storage_size))
             }
-            (idx % self.storage_size, idx / self.storage_size)
-        });
+            None => self.frame_slot(&state, display, scale, max_texture_size),
+        };
         #[cfg(any(test, feature = "test-support"))]
         {
             self.resolved_hits += 1;
@@ -928,7 +960,13 @@ impl GuiItemAtlasSlots {
                 entry.last_used_frame = self.frame_seq;
                 let state = Arc::clone(&entry.state);
                 let slot_index = entry.slot_index;
-                return Some(self.finish_hit(state, slot_index));
+                return Some(self.finish_hit(
+                    state,
+                    slot_index,
+                    key.display,
+                    scale,
+                    max_texture_size,
+                ));
             }
             #[cfg(any(test, feature = "test-support"))]
             {
@@ -955,7 +993,7 @@ impl GuiItemAtlasSlots {
         entry.last_used_frame = self.frame_seq;
         let state = Arc::clone(&entry.state);
         let slot_index = entry.slot_index;
-        Some(self.finish_hit(state, slot_index))
+        Some(self.finish_hit(state, slot_index, key.display, scale, max_texture_size))
     }
 
     fn evict_one_resolved(&mut self) {
@@ -1006,19 +1044,9 @@ impl GuiItemAtlasSlots {
     ) -> CachedGuiState {
         let scale = self.ensure_scale(key.gui_scale, max_texture_size);
         self.ensure_hdr(key.hdr_on);
-        let cacheable = is_static_model && is_cacheable_static_state(&state);
-        if !cacheable {
+        if !is_static_model || !is_memoizable_state(&state) {
             let state = Arc::new(state);
-            let preallocated_slot = (key.display
-                == sunrise_assets::item_model::DisplayContext::Gui
-                && !state.is_empty()
-                && !is_oversized_target(&state))
-            .then(|| {
-                let sk = SlotKey::of(&state);
-                let idx =
-                    self.slot_index_for_key(sk, is_animated_slot(&state), scale, max_texture_size);
-                (idx % self.storage_size, idx / self.storage_size)
-            });
+            let preallocated_slot = self.frame_slot(&state, key.display, scale, max_texture_size);
             return CachedGuiState {
                 state,
                 preallocated_slot,
@@ -1026,21 +1054,12 @@ impl GuiItemAtlasSlots {
         }
         state.layers.shrink_to_fit();
         let state = Arc::new(state);
-        let (slot_index, preallocated_slot) = if key.display
-            == sunrise_assets::item_model::DisplayContext::Gui
-            && !is_oversized_target(&state)
-        {
-            let sk = SlotKey::of(&state);
-            let idx = self.slot_index_for_key(sk, false, scale, max_texture_size);
-            (
-                Some(idx),
-                Some((idx % self.storage_size, idx / self.storage_size)),
-            )
-        } else {
-            (None, None)
-        };
-        // Bound the combined memo by vanilla's `GuiItemAtlas` slot capacity at this scale.
-        let cap = self.free.len().max(1);
+        let preallocated_slot = self.frame_slot(&state, key.display, scale, max_texture_size);
+        // A glinting icon takes a slot each frame, which `end_frame` frees; others keep theirs.
+        let slot_index = preallocated_slot
+            .filter(|_| !is_animated_slot(&state))
+            .map(|(x, y)| y * self.storage_size + x);
+        let cap = self.memo_capacity();
         while self.plain_resolved.len() + self.resolved.len() >= cap {
             self.evict_one_resolved();
         }
