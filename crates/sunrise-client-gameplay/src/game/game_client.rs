@@ -2895,10 +2895,14 @@ impl crate::game::ClientGame<'_> {
                     g.draw_tab_list(batch);
                 }
             });
-            self.draw_mod_gui_layers(None, &mut batch);
+            sunrise_level::spans::time("mod_gui_layers", || {
+                self.draw_mod_gui_layers(None, &mut batch);
+            });
             self.client.hud_layer_next = None;
             self.client.hud_status_heights_set.set(None);
-            self.native_render_gui_post(&mut batch);
+            sunrise_level::spans::time("gui_post_hook", || {
+                self.native_render_gui_post(&mut batch);
+            });
             self.client.hud_layer_bounds.clear();
         }
         if let Some(area) = area {
@@ -2933,7 +2937,10 @@ impl crate::game::ClientGame<'_> {
             self.update_remote_skins();
             self.publish_tab_object_skins();
         }
-        let drawn = self.draw_screen_with_pre_hook(&mut batch);
+        let screen_span = sunrise_level::spans::guard("screen");
+        let drawn = sunrise_level::spans::time("screen_pre_hook", || {
+            self.draw_screen_with_pre_hook(&mut batch)
+        });
         let mut region_screen = None;
         match screen {
             Screen::Options => {
@@ -3003,8 +3010,13 @@ impl crate::game::ClientGame<'_> {
         // tooltips, so a native mod draws over it here. Overlays drawn over
         // gameplay (books, sign editors, dialogs, prompts) draw after this
         // point and fire `draw_overlay_screen_with_post_hook` in `hud_with_reload`.
-        self.publish_screen_regions(&batch, region_screen);
-        self.draw_screen_with_post_hook(&mut batch);
+        sunrise_level::spans::time("screen_regions", || {
+            self.publish_screen_regions(&batch, region_screen);
+        });
+        sunrise_level::spans::time("screen_post_hook", || {
+            self.draw_screen_with_post_hook(&mut batch);
+        });
+        drop(screen_span);
         self.draw_saving_indicator(&mut batch);
         if self.client.server_packs.0.prompt.is_none() {
             self.remote_hud(&mut batch);
@@ -3045,7 +3057,9 @@ impl crate::game::ClientGame<'_> {
             };
             // Starling: the dialogs and prompts in the menus' safe area, the touch controls
             // between them and the chat bar (hud_room/starling.rs).
-            this.draw_interface_overlays(&mut batch);
+            sunrise_level::spans::time("touch_overlays", || {
+                this.draw_interface_overlays(&mut batch);
+            });
             batch
         });
         self.draw_pending_widget_tooltip(&mut batch);
