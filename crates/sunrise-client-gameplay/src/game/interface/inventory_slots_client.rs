@@ -84,6 +84,7 @@ impl crate::game::ClientGame<'_> {
         }
         let (ox, oy) = self.inventory_origin(batch);
         {
+            let _span = sunrise_level::spans::guard("screen_background");
             let atlas = &self.client.gui.atlas;
             self.render_transparent_background("inventory", batch);
             let part = |batch: &mut HudBatch,
@@ -247,7 +248,9 @@ impl crate::game::ClientGame<'_> {
             self.draw_inventory_player(batch, ox, oy);
         }
         self.draw_hovered_slot_highlight(batch, false, ox, oy);
-        self.draw_inventory_slots(batch, ox, oy);
+        sunrise_level::spans::time("screen_slots", || {
+            self.draw_inventory_slots(batch, ox, oy);
+        });
         self.draw_hovered_slot_highlight(batch, true, ox, oy);
         let book_tip = self.draw_recipe_book(batch);
         let effect_tip = if self.common.container.is_none()
@@ -264,8 +267,10 @@ impl crate::game::ClientGame<'_> {
             self.draw_tooltip_lines(batch, &lines, self.client.cursor.0, self.client.cursor.1);
         }
         self.draw_carried(batch);
-        self.draw_slot_tooltip(batch);
-        self.draw_native_screen_tooltip(batch);
+        sunrise_level::spans::time("screen_tooltip", || {
+            self.draw_slot_tooltip(batch);
+            self.draw_native_screen_tooltip(batch);
+        });
         if let Some(lines) = effect_tip {
             self.draw_tooltip_lines(batch, &lines, self.client.cursor.0, self.client.cursor.1);
         }
@@ -295,7 +300,7 @@ impl crate::game::ClientGame<'_> {
                     oy + sy,
                 );
             }
-            let stack = self.slot_view(i);
+            let stack = sunrise_level::spans::time("slot_view", || self.slot_view(i));
             self.draw_slot_item(batch, drag.as_ref(), i, &stack, ox + sx, oy + sy);
         }
     }
@@ -321,6 +326,7 @@ impl crate::game::ClientGame<'_> {
         y: f32,
         count_text: Option<&str>,
     ) {
+        let _span = sunrise_level::spans::guard("item_decorations");
         self.draw_vanilla_item_decorations(batch, stack, x, y, count_text);
         if !sunrise_client::widgets::is_collecting_widgets() {
             let hook = mod_api::HookId::ItemDecorations;
