@@ -23,7 +23,8 @@ jobs:
             && sudo swapon /mnt/swap-ci || echo "::warning::no extra swap"
           free -g
       - name: Item drawing tests
-        run: cargo +stable test -p sunrise-client --lib item_render:: -- --test-threads=2
+        run: |
+          cargo +stable test -p sunrise-client --lib item_render:: -- --test-threads=2
       - name: Item model tests
         if: always()
         run: cargo +stable test -p sunrise-assets --lib item_model
