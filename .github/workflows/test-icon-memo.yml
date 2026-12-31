@@ -1,0 +1,32 @@
+name: test-icon-memo
+# Temporary: unit tests for the GUI icon memo and the touch buttons. Delete the branch after.
+on:
+  push:
+    branches: [test-icon-memo]
+permissions:
+  contents: read
+env:
+  SUNRISE_TELEMETRY_URL: "off"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and the headers the client links against
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install stable --profile minimal
+      - name: More swap for the biggest test build
+        run: |
+          sudo fallocate -l 12G /mnt/swap-ci && sudo chmod 600 /mnt/swap-ci && sudo mkswap /mnt/swap-ci \
+            && sudo swapon /mnt/swap-ci || echo "::warning::no extra swap"
+          free -g
+      - name: Item drawing tests
+        run: cargo +stable test -p sunrise-client --lib item_render:: -- --test-threads=2
+      - name: Item model tests
+        if: always()
+        run: cargo +stable test -p sunrise-assets --lib item_model
+      - name: Touch control tests
+        if: always()
+        run: cargo +stable test -p sunrise-client-render --lib android_controls
